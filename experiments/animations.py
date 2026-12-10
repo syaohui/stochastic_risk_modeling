@@ -1,8 +1,10 @@
 """Animated GIFs of the simulations behind the slides.
 
-a1 Monte Carlo VaR      200 GARCH-t return paths grow day by day, then the number of
-                        simulated paths grows to 6,000 while the histogram of 10-day
-                        returns and the VaR and ES estimates settle
+a1 Monte Carlo VaR      200 GARCH-t return paths grow over the 10 days, then the number
+                        of simulated paths grows to 6,000 while the histogram of 10-day
+                        returns and the VaR and ES estimates settle. Between the simulated
+                        daily closes, each path is drawn as a Brownian bridge with that
+                        day's GARCH volatility; the estimates use the closes only
 a2 credit defaults      400 obligors, 20 simulated years per frame: the worst year of
                         each 100-year block with its systematic factor and defaults,
                         and the default-count histogram converging to the exact
@@ -61,26 +63,40 @@ def _title(fig, text):
 def a1():
     G = vol.Garch(omega=1.44e-4 * 0.02, alpha_g=0.08, beta_g=0.90, nu=5.0)
     rng = np.random.default_rng(1301)
-    N, H, SHOW, SUB = 6000, 10, 200, 6
+    N, H, SHOW, SUB, M = 6000, 10, 200, 6, 48      # M drawn points per day, a multiple of SUB
     s2 = np.full(N, G.uncond_var)
+    sd = np.empty((N, H))                           # conditional standard deviation of each day's return
     cum = np.zeros((N, H + 1))
     for h in range(H):
-        r = np.sqrt(s2) * G.innovations(N, rng)
+        sd[:, h] = np.sqrt(s2)
+        r = sd[:, h] * G.innovations(N, rng)
         cum[:, h + 1] = cum[:, h] + r
         s2 = G.omega + G.alpha_g * r * r + G.beta_g * s2
     cum *= 100
+    # Between the simulated daily closes, each path is drawn as a Brownian bridge with that day's GARCH
+    # volatility. The closes, and so every VaR and ES number, are unchanged: the bridge only fills in the day.
+    brng = np.random.default_rng(1303)
+    u = np.arange(1, M) / M                         # points inside a day, as fractions of the day
+    path = np.empty((N, H * M + 1))
+    path[:, 0] = 0.0
+    for h in range(H):
+        w = np.cumsum(brng.standard_normal((N, M)), axis=1) / np.sqrt(M)   # Brownian motion over one day
+        bridge = w[:, :-1] - u * w[:, -1:]                                  # pinned to zero at both closes
+        lo, hi = cum[:, h:h + 1], cum[:, h + 1:h + 2]
+        path[:, h * M + 1:(h + 1) * M] = lo + u * (hi - lo) + 100 * sd[:, h:h + 1] * bridge
+        path[:, (h + 1) * M] = cum[:, h + 1]
+    tgrid = np.arange(H * M + 1) / M                # time of each drawn point (days)
     ref = 100 * G.simulate_paths(G.uncond_var, H, 200_000, rng=1302)
     edges = np.linspace(-20, 15, 71)
     mid = 0.5 * (edges[1:] + edges[:-1])
     fine = np.linspace(-20, 15, 141)
     ref_h = np.histogram(ref, fine, density=True)[0]
     ref_mid = 0.5 * (fine[1:] + fine[:-1])
-    days = np.arange(H + 1)
     taus = np.linspace(0, H, H * SUB + 1)[1:]                    # phase A: time grows
     counts = np.round(np.geomspace(SHOW, N, 110)).astype(int)    # phase B: paths grow
     plan = [("A", t) for t in taus] + [("B", n) for n in counts]
     norm = colors.TwoSlopeNorm(0, -10, 10)
-    shown = cum[:SHOW]
+    shown = path[:SHOW]
 
     fig = plt.figure(figsize=SIZE)
     _title(fig, "Monte Carlo 10-Day VaR and ES: GARCH-t Paths")
@@ -92,13 +108,10 @@ def a1():
         a.cla()
         b.cla()
         tau = float(v) if phase == "A" else float(H)
-        lo = min(int(np.floor(tau)), H - 1)
-        wgt = tau - lo
-        now = shown[:, lo] * (1 - wgt) + shown[:, lo + 1] * wgt
-        segs = [np.column_stack([np.append(days[:lo + 1], tau), np.append(p[:lo + 1], q)])
-                for p, q in zip(shown, now)]
+        k = int(round(tau * M))                     # last drawn point at this frame
+        segs = [np.column_stack([tgrid[:k + 1], p[:k + 1]]) for p in shown]
         lc = LineCollection(segs, cmap="RdBu", norm=norm, lw=0.6, alpha=0.6)
-        lc.set_array(shown[:, -1])
+        lc.set_array(cum[:SHOW, -1])
         a.add_collection(lc)
         a.set_xlim(0, H)
         a.set_ylim(-20, 15)
@@ -108,8 +121,7 @@ def a1():
         b.set_xlim(0, 1.25 * ref_h.max())
         b.set_xlabel("Density (1/%)")
         if phase == "A":
-            allnow = cum[:, lo] * (1 - wgt) + cum[:, lo + 1] * wgt
-            h = np.histogram(allnow, edges, density=True)[0]
+            h = np.histogram(path[:, k], edges, density=True)[0]
             b.barh(mid, h, height=np.diff(edges), color=BLUE, alpha=0.75, lw=0)
             b.set_ylabel(f"Return by Day {tau:.1f} (%)")
             a.axvline(tau, color="0.4", lw=0.8)

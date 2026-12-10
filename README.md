@@ -10,7 +10,7 @@ There is no market or bank data here. Every figure is a simulation with fixed se
 
 ![Monte Carlo VaR](figures/animations/a1_monte_carlo_var.gif)
 
-*Monte Carlo 10-day VaR and ES under a GARCH-t model. First, 200 return paths grow day by day while the distribution of all 6,000 simulated paths widens (right). Then the estimate uses more and more paths: the histogram of 10-day returns converges to a 200,000-path reference, and the 99% VaR and 97.5% ES settle.*
+*Monte Carlo 10-day VaR and ES under a GARCH-t model. First, 200 return paths grow over the 10 days while the distribution of all 6,000 simulated paths widens (right). Then the estimate uses more and more paths: the histogram of 10-day returns converges to a 200,000-path reference, and the 99% VaR and 97.5% ES settle. Between the simulated daily closes, each path is drawn as a Brownian bridge with that day's GARCH volatility; VaR and ES use the closes only.*
 
 ## The deep dives
 
